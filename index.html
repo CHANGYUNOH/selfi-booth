@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>크리스마스 포토부스</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <button id="btn-mute" class="corner-btn" type="button" aria-label="효과음 끄기" title="효과음">🔔</button>
+  <button id="btn-full" class="corner-btn corner-btn--2" type="button" aria-label="전체 화면" title="전체 화면">⛶</button>
+
+  <!-- 1. 입구 -->
+  <section id="screen-home" class="screen active">
+    <div class="fit">
+    <div class="home">
+
+      <!-- 어떻게 나오는지 미리 보기 (샘플 사진으로 합성) -->
+      <div class="sample-card">
+        <div class="sample-card__label">이렇게 나와요!</div>
+        <canvas id="home-preview" role="img" aria-label="완성 사진 샘플 미리 보기"></canvas>
+        <div class="sample-card__note">샘플 미리 보기</div>
+      </div>
+
+      <div class="booth">
+        <canvas class="mascot mascot--tl" data-mascot="penguin" data-pose="wave" aria-hidden="true"></canvas>
+        <canvas class="mascot mascot--br" data-mascot="reindeer" aria-hidden="true"></canvas>
+
+        <div class="marquee">
+          <div class="marquee__title">Merry Photo Booth</div>
+          <div class="bulbs" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+        </div>
+
+        <div class="booth__body">
+          <div class="curtain" id="curtain">
+            <div class="curtain__half curtain__half--l"></div>
+            <div class="curtain__half curtain__half--r"></div>
+            <div class="curtain__inside">찰칵!</div>
+            <button id="btn-enter" class="btn btn--primary btn--big curtain__btn" type="button">들어가기</button>
+          </div>
+          <div class="booth__floor" aria-hidden="true"></div>
+        </div>
+
+        <div class="booth__options">
+          <div class="opt-title">사진 모양 고르기</div>
+          <div class="layout-pick" id="layout-pick" role="radiogroup" aria-label="사진 모양">
+            <button type="button" class="layout-card" data-layout="strip" role="radio">
+              <span class="layout-icon layout-icon--strip"><i></i><i></i><i></i><i></i></span>
+              <b>4컷 스트립</b><small>세로로 긴 띠 사진</small>
+            </button>
+            <button type="button" class="layout-card" data-layout="grid" role="radio">
+              <span class="layout-icon layout-icon--grid"><i></i><i></i><i></i><i></i></span>
+              <b>2×2 그리드</b><small>엽서 모양 사진</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="hint">스페이스바를 눌러도 시작돼요</p>
+    </div>
+  </section>
+
+  <!-- 2. 촬영 -->
+  <section id="screen-shoot" class="screen">
+    <div class="fit">
+    <header class="bar">
+      <button id="btn-exit" class="btn btn--ghost" type="button">← 부스 밖으로</button>
+      <div class="bar__title"><span id="shot-label">1 / 4</span></div>
+      <span class="bar__spacer"></span>
+    </header>
+
+    <div class="stage-wrap">
+      <div class="camera-shell">
+        <div class="camera-shell__lens" aria-hidden="true"><i></i><b id="rec-dot"></b></div>
+        <div class="stage" id="stage">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="sample-view"></canvas>
+          <canvas id="freeze"></canvas>
+          <div id="countdown" aria-live="assertive"></div>
+          <div id="flash"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="demo-banner" class="demo-banner" hidden>
+      <span id="demo-text"></span>
+      <button id="btn-retry-cam" class="btn btn--mini" type="button">카메라 다시 연결</button>
+    </div>
+
+    <div id="thumbs" class="thumbs"></div>
+
+    <div class="shoot-controls">
+      <button id="btn-shoot" class="btn btn--primary btn--big" type="button" disabled>촬영 시작</button>
+      <label class="btn btn--ghost" id="upload-label">
+        사진 올리기
+        <input id="file-input" type="file" accept="image/*" multiple hidden>
+      </label>
+    </div>
+
+    <div class="settings-row">
+      <label>카메라
+        <select id="sel-camera"><option value="">기본 카메라</option></select>
+      </label>
+      <label>타이머
+        <select id="sel-timer">
+          <option value="3">3초</option>
+          <option value="5">5초</option>
+          <option value="10">10초</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="chk-mirror"> 좌우 반전(거울)</label>
+    </div>
+    </div>
+  </section>
+
+  <!-- 3. 결과 / QR 전송 -->
+  <section id="screen-result" class="screen">
+    <div class="fit">
+    <div class="result">
+      <div class="result__preview">
+        <canvas id="preview"></canvas>
+      </div>
+
+      <div class="result__panel">
+        <h1 class="panel-title">프레임 꾸미기</h1>
+
+        <h2>프레임</h2>
+        <div id="themes" class="swatches"></div>
+
+        <h2>필터</h2>
+        <div id="filters" class="chips"></div>
+
+        <h2>문구</h2>
+        <div class="row">
+          <input id="caption" type="text" maxlength="30" placeholder="Merry Christmas">
+          <label class="check"><input type="checkbox" id="chk-date"> 날짜</label>
+        </div>
+
+        <h2>컷 다시 찍기 <small>(눌러서 그 컷만 다시)</small></h2>
+        <div id="result-thumbs" class="thumbs thumbs--result"></div>
+
+        <div class="actions">
+          <button id="btn-qr" class="btn btn--primary btn--big" type="button">📱 QR로 휴대폰에 받기</button>
+        </div>
+        <div class="actions actions--sub">
+          <button id="btn-retake" class="btn btn--ghost" type="button">처음부터 다시 찍기</button>
+          <button id="btn-save" class="btn btn--ghost" type="button">이 PC에 저장</button>
+          <button id="btn-home" class="btn btn--ghost" type="button">부스 입구로</button>
+        </div>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- QR 로 휴대폰에 받기 -->
+  <div id="qr-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="qr-title" hidden>
+    <div class="modal__box">
+      <h2 id="qr-title">휴대폰으로 받기</h2>
+      <canvas id="qr-canvas" role="img" aria-label="사진 받기 QR 코드"></canvas>
+      <p>휴대폰 카메라로 QR을 찍으면 사진이 열려요.<br><b>사진 저장하기</b>를 누르면 저장됩니다.</p>
+      <p class="modal__sub">휴대폰이 부스와 같은 와이파이에 연결되어 있어야 해요.</p>
+      <p id="qr-warn" class="modal__warn" hidden>이 PC가 네트워크에 연결되어 있지 않아 휴대폰에서 열 수 없습니다. 와이파이 연결을 확인해 주세요.</p>
+      <code id="qr-url"></code>
+      <button id="qr-close" class="btn btn--primary" type="button">닫기</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</div>
+
+<script src="js/qr.js"></script>
+<script src="js/mascots.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
