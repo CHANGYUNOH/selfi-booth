@@ -73,6 +73,16 @@ function isLoopback(req) {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
+// 부스 화면을 열 수 있는 다른 PC 의 주소 목록. 예) set BOOTH_ALLOW=192.168.10.222,192.168.10.50
+// 비워 두면 이 PC(localhost)에서만 부스 화면이 열린다. * 를 넣으면 같은 네트워크의 모든 기기에 연다(테스트용).
+const ALLOW = (process.env.BOOTH_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+function isTrusted(req) {
+  if (isLoopback(req)) return true;
+  const a = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  return ALLOW.includes('*') || ALLOW.includes(a);
+}
+
 /* ---------- 사진 보관 ---------- */
 
 function cleanupPhotos() {
@@ -104,7 +114,7 @@ function send(res, status, body, type = 'text/plain; charset=utf-8', extra = {})
 function handleUpload(req, res) {
   // 다른 웹사이트가 이 PC 의 브라우저를 통해 몰래 올리는 것을 막는다
   const origin = req.headers.origin;
-  if (origin && origin !== `http://localhost:${PORT}` && origin !== `http://127.0.0.1:${PORT}`) {
+  if (origin && origin !== `http://${req.headers.host}`) {
     send(res, 403, 'Forbidden');
     return;
   }
@@ -229,13 +239,18 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  // 그 밖의 모든 것(부스 화면, 사진 올리기)은 이 PC 에서만
-  if (!isLoopback(req)) {
+  // 그 밖의 모든 것(부스 화면, 사진 올리기)은 이 PC 와 BOOTH_ALLOW 에 적힌 PC 에서만
+  if (!isTrusted(req)) {
     send(res, 403, 'Forbidden');
     return;
   }
   if (req.method === 'POST' && urlPath === '/api/photos') {
     handleUpload(req, res);
+    return;
+  }
+  // 화면이 "QR 전송을 받아 줄 부스 서버가 있는지" 확인하는 주소 (정적 호스팅에는 없다)
+  if (req.method === 'GET' && urlPath === '/api/booth') {
+    send(res, 200, JSON.stringify({ qr: true }), 'application/json; charset=utf-8');
     return;
   }
   if (req.method === 'GET' && urlPath === '/api/stickers') {
@@ -266,6 +281,7 @@ server.listen(PORT, '0.0.0.0', () => {
   const host = lanAddress();
   console.log(`포토부스 실행 중: http://localhost:${PORT}`);
   console.log(host ? `휴대폰 사진 받기 주소: http://${host}:${PORT}/p/...` : '경고: 네트워크 주소를 찾지 못했습니다. 와이파이 연결을 확인해 주세요.');
+  if (ALLOW.length) console.log(`부스 화면 접속 허용: ${ALLOW.join(', ')} → http://${host || 'localhost'}:${PORT}`);
   console.log(TTL_HOURS > 0 ? `사진은 photos 폴더에 ${TTL_HOURS}시간 보관 후 자동 삭제됩니다.` : '사진은 photos 폴더에 계속 보관됩니다.');
   console.log('끝내려면 이 창에서 Ctrl+C 를 누르세요.');
 });

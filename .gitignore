@@ -10,3 +10,6 @@ assets/stickers/
 Thumbs.db
 .DS_Store
 node_modules/
+
+.vercel
+.env*

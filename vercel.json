@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "node scripts/vercel-build.js",
+  "outputDirectory": ".",
+  "rewrites": [{ "source": "/api/stickers", "destination": "/stickers.json" }]
+}

@@ -216,9 +216,20 @@ function showScreen(name) {
 }
 
 // 지금 화면의 내용(.fit)을 창 크기에 꽉 차게 확대/축소한다 → 어떤 해상도에서도 스크롤이 생기지 않는다
+// 휴대폰(세로)에서는 가로 390px 기준 배치(style.css 의 같은 미디어 쿼리)를 쓰고,
+// 그 기준으로 환산한 화면 높이를 --fit-h 로 넘겨 사진·카메라 영역이 남는 높이를 채우게 한다.
+const MOBILE = window.matchMedia('(max-width: 600px) and (orientation: portrait)');
+const MOBILE_W = 390;
+
 function fitScreen() {
   const el = document.querySelector('.screen.active .fit');
   if (!el) return;
+  if (MOBILE.matches) {
+    const scale = window.innerWidth / MOBILE_W;
+    document.documentElement.style.setProperty('--fit-h', Math.floor(window.innerHeight / scale) + 'px');
+    el.style.transform = `scale(${scale})`;
+    return;
+  }
   const w = el.offsetWidth; // transform 의 영향을 받지 않는 원래 크기
   const h = el.offsetHeight;
   if (!w || !h) return;
@@ -228,6 +239,7 @@ function fitScreen() {
 
 function applyAspect() {
   document.documentElement.style.setProperty('--ar', String(layout().aspect));
+  document.documentElement.dataset.layout = state.layout; // 휴대폰 결과 화면 배치가 사진 모양에 따라 달라진다
 }
 
 /* ---------- 내 스티커 이미지 ----------
@@ -973,15 +985,50 @@ async function sendToPhone() {
   }
 }
 
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+
+// QR 전송은 사진을 받아 줄 부스 서버(server.js)가 있어야 한다.
+// 서버 없이 열린 경우(정적 호스팅)에는 큰 버튼을 "저장"으로 바꾸고 작은 저장 버튼은 숨긴다.
+let hasServer = true;
+async function checkServer() {
+  try {
+    const res = await fetch('api/booth');
+    hasServer = res.ok;
+  } catch (err) {
+    console.warn('부스 서버를 확인하지 못했습니다', err);
+    hasServer = false;
+  }
+  if (hasServer) return;
+  document.documentElement.classList.add('no-server');
+  $('btn-qr').textContent = IS_TOUCH ? '📥 내 폰에 저장' : '📥 사진 저장';
+  $('btn-save').hidden = true;
+}
+
 async function savePhoto() {
   try {
     const blob = await canvasBlob(composeOutput());
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
+    const name = `photobooth-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+
+    // 휴대폰: 공유 창을 띄워 "이미지 저장"으로 사진 앱에 바로 넣을 수 있게 한다 (안 되면 아래 내려받기로)
+    if (IS_TOUCH && navigator.canShare) {
+      const file = new File([blob], name, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (err) {
+          if (err.name === 'AbortError') return; // 사용자가 공유 창을 닫음
+          console.warn('공유 창을 열지 못해 내려받기로 저장합니다', err);
+        }
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
     a.href = url;
-    a.download = `photobooth-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1050,6 +1097,7 @@ function bindEvents() {
   for (const card of document.querySelectorAll('.layout-card')) {
     card.addEventListener('click', () => {
       state.layout = card.dataset.layout;
+      applyAspect();
       saveSettings();
       renderLayoutPick();
       renderHomePreview();
@@ -1101,7 +1149,7 @@ function bindEvents() {
     renderPreview();
   });
 
-  $('btn-qr').addEventListener('click', sendToPhone);
+  $('btn-qr').addEventListener('click', () => (hasServer ? sendToPhone() : savePhoto()));
   $('qr-close').addEventListener('click', closeQr);
   $('qr-modal').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeQr();
@@ -1157,11 +1205,14 @@ function init() {
   $('sel-timer').value = String(state.countdown);
   $('chk-mirror').checked = state.mirror;
   bindEvents();
+  if (IS_TOUCH) $('btn-save').textContent = '내 폰에 저장';
+  if (!document.documentElement.requestFullscreen) $('btn-full').hidden = true; // 아이폰 등 전체 화면을 못 쓰는 기기
   // 창 크기가 바뀌거나 화면 내용의 크기가 바뀌면 다시 맞춘다
   window.addEventListener('resize', fitScreen);
   const ro = new ResizeObserver(fitScreen);
   for (const el of document.querySelectorAll('.fit')) ro.observe(el);
   fitScreen();
+  checkServer();
   loadStickers();
 }
 

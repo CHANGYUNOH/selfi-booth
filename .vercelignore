@@ -1,0 +1,19 @@
+# Vercel CLI 로 올릴 때 제외할 것. (CLI 는 .gitignore 를 따르지 않으므로 여기에 직접 적는다)
+# assets/stickers/ 는 적지 않는다 — 스티커 이미지는 함께 배포한다.
+
+# 손님이 찍은 사진
+photos/
+
+# 로컬 전용 서버와 실행 파일 (Vercel 에서는 쓰이지 않는다)
+server.js
+start.bat
+start-kiosk.bat
+
+# 편집기 / OS / 비밀값
+.idea/
+.vscode/
+.vercel
+.env*
+Thumbs.db
+.DS_Store
+node_modules/

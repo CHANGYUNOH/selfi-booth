@@ -23,6 +23,8 @@ html, body {
   color: var(--ink);
   font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation; /* 두 번 두드려 확대되는 것을 막는다 */
   user-select: none;
   overflow: hidden; /* 화면은 항상 한 장 — 스크롤 없음 */
 }
@@ -69,6 +71,7 @@ html, body {
 }
 .btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn[hidden] { display: none; }
 .btn:focus-visible, select:focus-visible, input:focus-visible, .layout-card:focus-visible,
 .swatch:focus-visible, .chip:focus-visible, .thumb:focus-visible, .corner-btn:focus-visible {
   outline: 3px solid var(--pink-deep); outline-offset: 3px;
@@ -377,6 +380,114 @@ select, input[type="text"] {
   .home .booth { margin-top: 110px; }
   .result { grid-template-columns: 430px; justify-items: center; gap: 28px; }
   #preview { height: 520px; }
+}
+
+/* ---------- 휴대폰(세로) ----------
+   데스크톱 화면을 통째로 줄이지 않고, 가로 390px 기준으로 다시 짠 배치를 쓴다.
+   app.js 의 fitScreen() 이 --fit-h(390px 기준으로 환산한 화면 높이)를 넣어 주고,
+   사진·카메라 영역이 남는 높이를 가져가므로 스크롤 없이 화면에 꽉 찬다. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .fit { width: 390px; height: var(--fit-h, 700px); }
+
+  .corner-btn { top: 8px; right: 8px; width: 38px; height: 38px; font-size: .9rem; }
+  .corner-btn--2 { right: 54px; }
+  .btn { padding: 7px 14px; font-size: .9rem; }
+  .btn--big { font-size: 1.15rem; padding: 11px 24px; }
+  .btn--mini { font-size: .74rem; padding: 3px 9px; }
+  select, input[type="text"] { padding: 5px 6px; max-width: 150px; }
+
+  /* 입구: 샘플 사진 위, 부스 아래. 캐릭터는 샘플 사진 양옆에 선다 */
+  #screen-home .fit { padding: 56px 14px 14px; gap: 0; }
+  .home { flex: 1; min-height: 0; width: 100%; flex-direction: column; justify-content: center; gap: 18px; padding-top: 0; }
+  .sample-card { padding: 10px 12px 8px; border-radius: 18px; box-shadow: 5px 6px 0 var(--ink); }
+  .sample-card__label { font-size: .92rem; margin: -24px 0 6px; }
+  #home-preview { height: min(calc(var(--fit-h, 700px) - 462px), 300px); }
+  .sample-card__note { font-size: .7rem; margin-top: 4px; }
+  .home .booth { width: 100%; margin-top: 0; padding: 12px; border-radius: 24px; box-shadow: 5px 7px 0 var(--ink); }
+  .mascot { width: 76px; height: 91px; }
+  .mascot--tl { top: -86px; left: 4px; }
+  .mascot--br { top: -86px; bottom: auto; right: 4px; }
+  .marquee { padding: 8px 10px 6px; border-radius: 16px; }
+  .marquee__title { font-size: 1.35rem; padding: 1px 16px; }
+  .bulbs { padding: 7px 6px 2px; }
+  .bulbs i { width: 12px; height: 12px; border-width: 2px; }
+  .booth__body { margin-top: 10px; border-radius: 14px; }
+  .curtain { height: 88px; }
+  .curtain__inside { font-size: 1.8rem; }
+  .booth__floor { height: 16px; background-size: 16px 16px; }
+  .booth__options { margin-top: 10px; }
+  .opt-title { display: none; }
+  .layout-card {
+    display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+    column-gap: 10px; row-gap: 0; padding: 7px 8px; border-radius: 14px; text-align: left;
+  }
+  .layout-icon { grid-row: 1 / 3; }
+  .layout-card b { align-self: end; font-size: .88rem; }
+  .layout-card small { align-self: start; font-size: .68rem; }
+  .layout-icon--strip i { width: 16px; height: 7px; }
+  .layout-icon--grid i { width: 11px; height: 15px; }
+  .hint { display: none; }
+
+  /* 촬영: 카메라 화면이 남는 높이를 가져간다 */
+  #screen-shoot .fit { min-width: 0; padding: 10px 12px 12px; gap: 8px; justify-content: center; }
+  .bar { gap: 6px; }
+  .bar__title { font-size: 1.4rem; }
+  .bar__spacer { width: 92px; }
+  .stage-wrap { padding-top: 20px; }
+  .camera-shell { padding: 28px 10px 10px; border-radius: 22px; box-shadow: 5px 6px 0 var(--ink); }
+  .camera-shell::before, .camera-shell::after { top: -20px; width: 48px; height: 42px; }
+  .camera-shell::before { left: 26px; }
+  .camera-shell::after { right: 26px; }
+  .camera-shell__lens { top: 6px; }
+  .stage { width: min(330px, calc((var(--fit-h, 700px) - 396px) * var(--ar))); border-radius: 12px; }
+  #countdown { font-size: 130px; -webkit-text-stroke-width: 4px; }
+  .demo-banner { font-size: .74rem; padding: 4px 10px; }
+  .thumb { width: auto; height: 44px; }
+  .shoot-controls { gap: 10px; }
+  .settings-row { gap: 6px 12px; font-size: .78rem; padding-bottom: 0; }
+
+  /* 결과 공통 */
+  #screen-result .fit { padding: 54px 12px 14px; }
+  .result { height: 100%; gap: 14px; }
+  #preview { transform: rotate(-1deg); box-shadow: 5px 6px 0 var(--ink); border-radius: 8px; }
+  .result__panel {
+    min-width: 0; max-height: 100%; overflow-y: auto;
+    padding: 12px; border-width: 3px; border-radius: 20px; box-shadow: 4px 6px 0 var(--ink);
+  }
+  .panel-title { display: none; }
+  .result__panel h2 { font-size: .78rem; margin: 10px 0 5px; }
+  .result__panel h2 small { display: none; }
+  .panel-title + h2 { margin-top: 0; }
+  .row { gap: 8px; }
+  .row input[type="text"] { min-width: 110px; }
+  .swatches { gap: 6px; }
+  .swatch { width: 36px; height: 36px; border-radius: 11px; }
+  .chips { gap: 5px; }
+  .chip { font-size: .78rem; padding: 4px 9px; }
+  .thumbs--result { gap: 6px; }
+  .actions { margin-top: 12px; gap: 8px; }
+  .actions .btn--big { font-size: 1rem; padding: 10px 12px; white-space: normal; }
+  .actions--sub { margin-top: 10px; }
+  .actions--sub .btn { font-size: .74rem; padding: 6px 8px; }
+
+  /* 결과 — 4컷 스트립: 세로로 긴 사진은 왼쪽, 꾸미기는 오른쪽 */
+  [data-layout="strip"] .result { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: stretch; }
+  [data-layout="strip"] #preview { height: min(calc(var(--fit-h, 700px) - 84px), 402px); }
+  [data-layout="strip"] .thumbs--result .thumb { width: auto; height: 30px; }
+  [data-layout="strip"] .actions--sub { display: grid; grid-template-columns: 1fr 1fr; }
+  [data-layout="strip"] .actions--sub .btn:first-child { grid-column: 1 / -1; }
+  .no-server[data-layout="strip"] .actions--sub .btn { grid-column: 1 / -1; }
+
+  /* 결과 — 2×2 그리드: 사진 위, 꾸미기 아래(이름표를 왼쪽에 붙여 높이를 줄인다) */
+  [data-layout="grid"] .result { grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; }
+  [data-layout="grid"] #preview { height: calc(var(--fit-h, 700px) - 424px); }
+  [data-layout="grid"] .result__panel {
+    width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 10px;
+  }
+  [data-layout="grid"] .result__panel h2 { margin: 0; }
+  [data-layout="grid"] .thumbs--result .thumb { width: auto; height: 46px; }
+  [data-layout="grid"] .actions { grid-column: 1 / -1; margin-top: 4px; }
+  [data-layout="grid"] .actions--sub { margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
