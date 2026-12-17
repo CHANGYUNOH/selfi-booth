@@ -13,3 +13,6 @@ node_modules/
 
 .vercel
 .env*
+
+# 압축 전 원본 이미지 백업
+.originals/

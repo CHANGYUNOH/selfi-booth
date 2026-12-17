@@ -17,3 +17,6 @@ start-kiosk.bat
 Thumbs.db
 .DS_Store
 node_modules/
+
+# 압축 전 원본 이미지 백업
+.originals/
