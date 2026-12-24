@@ -27,6 +27,7 @@ const TYPES = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 // 직접 준비한 스티커 이미지를 넣는 폴더 (있으면 기본 캐릭터 대신 쓰인다)
