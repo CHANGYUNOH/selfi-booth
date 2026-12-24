@@ -10,39 +10,51 @@ const BUDDY_BG_MIN = 236; // 이 값 이상으로 밝은(r·g·b 모두) 점을 
 const BUDDY_EDGE_DARK = 90; // 경계에서 이 값보다 어두운 점은 외곽선으로 보고 그대로 둔다
 const BUDDY_GAP = 4; // 외곽선의 틈이 이 값의 두 배(점)보다 좁으면 막힌 것으로 본다
 const BUDDY_BOX = 0.6; // 컷의 짧은 변에 대한 캐릭터 칸 크기
-const BUDDY_MARGIN = 0.03; // 친구와 컷 가장자리 사이의 여백(컷의 짧은 변 대비)
+const BUDDY_MARGIN = 0.012; // 친구와 컷 가장자리 사이의 여백(컷의 짧은 변 대비)
+const BUDDY_SOLID_ALPHA = 128; // 이보다 불투명한 점을 그려진 부분으로 본다
 const BUDDY_THUMB = 160; // 친구 선택 창의 썸네일 한 변(px)
 const BUDDY_CUT_OFF_BAND = 0.03; // 그림 높이의 이 비율만큼을 '맨 아래 띠'로 본다
 const BUDDY_CUT_OFF_MIN = 0.5; // 맨 아래 띠가 가장 넓은 줄의 이 비율보다 넓으면 아래가 잘린 그림으로 본다
 const BUDDY_TILT_MAX = 0.09; // 친구를 기울이는 최대 각도(라디안)
 
-const buddyCutOffCache = new WeakMap();
+const buddyShapeCache = new WeakMap();
 
-// 한 줄에서 불투명한 점의 수
-function buddySolidInRow(px, w, y) {
-  let solid = 0;
-  for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 128) solid++;
-  return solid;
-}
-
-// 그림이 아래에서 반듯하게 잘린 상반신인지 — 그림 맨 아래 띠가 가장 넓은 줄의 절반보다 넓으면 그렇다고 본다
-// (발끝까지 그려진 그림은 아래로 갈수록 좁아진다). 이런 그림은 위쪽 자리에 두면 잘린 선이 드러나므로 아래쪽에만 세운다
-function buddyIsCutOff(cutout) {
-  if (buddyCutOffCache.has(cutout)) return buddyCutOffCache.get(cutout);
+// 그림에서 실제로 그려진 부분을 살핀다.
+//  - left·top·right·bottom: 그려진 부분의 범위 (그림 크기에 대한 비율, 0~1) — 둘레의 투명한 여백을 뺀 크기
+//  - cutOff: 아래에서 반듯하게 잘린 상반신인지. 맨 아래 띠가 가장 넓은 줄의 절반보다 넓으면 그렇다고 본다
+//    (발끝까지 그려진 그림은 아래로 갈수록 좁아진다)
+function buddyShape(cutout) {
+  if (buddyShapeCache.has(cutout)) return buddyShapeCache.get(cutout);
   const w = cutout.width;
   const h = cutout.height;
   const px = cutout.getContext('2d').getImageData(0, 0, w, h).data;
-  const rows = Array.from({ length: h }, (_, y) => buddySolidInRow(px, w, y));
+  const rows = new Array(h).fill(0); // 줄마다 불투명한 점의 수
+  let left = w;
+  let right = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (px[(y * w + x) * 4 + 3] <= BUDDY_SOLID_ALPHA) continue;
+      rows[y]++;
+      if (x < left) left = x;
+      if (x > right) right = x;
+    }
+  }
   const top = rows.findIndex((n) => n > 0);
   const bottom = rows.findLastIndex((n) => n > 0);
-  let cutOff = false;
+  let shape = { left: 0, top: 0, right: 1, bottom: 1, cutOff: false }; // 빈 그림이면 전체를 범위로 본다
   if (top >= 0) {
     const band = Math.max(2, Math.round((bottom - top) * BUDDY_CUT_OFF_BAND));
     const bandWidest = Math.max(...rows.slice(Math.max(top, bottom - band), bottom + 1));
-    cutOff = bandWidest > Math.max(...rows) * BUDDY_CUT_OFF_MIN;
+    shape = {
+      left: left / w,
+      top: top / h,
+      right: (right + 1) / w,
+      bottom: (bottom + 1) / h,
+      cutOff: bandWidest > Math.max(...rows) * BUDDY_CUT_OFF_MIN,
+    };
   }
-  buddyCutOffCache.set(cutout, cutOff);
-  return cutOff;
+  buddyShapeCache.set(cutout, shape);
+  return shape;
 }
 
 // 배경 후보(밝거나 이미 투명한 점)를 표시한 배열 (1 = 후보)
@@ -172,24 +184,33 @@ function makeCutout(img) {
   return c;
 }
 
-// (w, h) 크기의 컷 오른쪽 아래에서 친구가 그려질 곳 — 중심(cx, cy), 크기(dw, dh), 기울기(tilt).
-// 기울어진 그림까지 통째로 컷 안에 들어오도록 가장자리에서 여백만큼 띄운다.
+// (w, h) 크기의 컷 오른쪽 아래에서 친구가 그려질 곳 — 그림 중심(cx, cy), 크기(dw, dh), 기울기(tilt).
+// 얼굴을 가리지 않도록, 그림 둘레의 투명한 여백은 빼고 실제 그려진 부분이 구석에 바짝 붙게 놓는다.
 // 아래가 잘린 그림은 기울이지 않고 컷 바닥에 딱 붙여, 잘린 선이 바닥과 이어지게 한다
 function buddyPlace(cutout, tilt, w, h) {
   const short = Math.min(w, h);
-  const cutOff = buddyIsCutOff(cutout);
-  const angle = cutOff ? 0 : tilt;
+  const shape = buddyShape(cutout);
+  const angle = shape.cutOff ? 0 : tilt;
   const box = short * BUDDY_BOX;
   const k = Math.min(box / cutout.width, box / cutout.height);
   const dw = cutout.width * k;
   const dh = cutout.height * k;
-  const cos = Math.abs(Math.cos(angle));
-  const sin = Math.abs(Math.sin(angle));
-  const halfW = (dw * cos + dh * sin) / 2; // 기울인 그림을 감싸는 네모의 절반 크기
-  const halfH = (dw * sin + dh * cos) / 2;
+  // 그려진 부분의 네 귀퉁이를 기울였을 때, 그림 중심에서 오른쪽·아래로 가장 멀리 나가는 거리
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const xs = [(shape.left - 0.5) * dw, (shape.right - 0.5) * dw];
+  const ys = [(shape.top - 0.5) * dh, (shape.bottom - 0.5) * dh];
+  let reachRight = -Infinity;
+  let reachDown = -Infinity;
+  for (const px of xs) {
+    for (const py of ys) {
+      reachRight = Math.max(reachRight, px * cos - py * sin);
+      reachDown = Math.max(reachDown, px * sin + py * cos);
+    }
+  }
   const margin = short * BUDDY_MARGIN;
-  const cx = w - margin - halfW;
-  const cy = h - (cutOff ? 0 : margin) - halfH;
+  const cx = w - margin - reachRight;
+  const cy = h - (shape.cutOff ? 0 : margin) - reachDown;
   return { cx, cy, dw, dh, tilt: angle };
 }
 
