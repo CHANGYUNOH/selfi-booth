@@ -195,7 +195,7 @@ html, body {
 
 .booth__options { margin-top: 14px; }
 .opt-title { text-align: center; font-weight: 700; margin-bottom: 8px; }
-.layout-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.layout-pick { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .layout-card {
   font: inherit; color: var(--ink); cursor: pointer;
   background: var(--white);
@@ -209,6 +209,8 @@ html, body {
 .layout-icon i { background: var(--mint-deep); display: block; border-radius: 1px; }
 .layout-icon--strip { grid-template-columns: 1fr; }
 .layout-icon--strip i { width: 20px; height: 12px; }
+.layout-icon--vstrip { grid-template-columns: 1fr; }
+.layout-icon--vstrip i { width: 11px; height: 13px; }
 .layout-icon--grid { grid-template-columns: 1fr 1fr; }
 .layout-icon--grid i { width: 15px; height: 20px; }
 .hint { opacity: .65; font-size: .85rem; margin: 6px 0 0; }
@@ -453,6 +455,7 @@ select, input[type="text"] {
   .layout-card b { align-self: end; font-size: .88rem; }
   .layout-card small { align-self: start; font-size: .68rem; }
   .layout-icon--strip i { width: 16px; height: 7px; }
+  .layout-icon--vstrip i { width: 8px; height: 9px; }
   .layout-icon--grid i { width: 11px; height: 15px; }
   .hint { display: none; }
 

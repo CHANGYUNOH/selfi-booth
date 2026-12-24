@@ -13,8 +13,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 사진 모양. aspect = 한 컷의 가로/세로 비율
 const LAYOUTS = {
-  strip: { name: '4컷 스트립', aspect: 4 / 3, count: 4 },
-  grid: { name: '2×2 그리드', aspect: 3 / 4, count: 4 },
+// shape = 완성 사진의 모양 ('strip': 한 줄로 이은 띠 / 'grid': 2×2 엽서)
+  strip: { name: '가로 4컷', aspect: 4 / 3, count: 4, shape: 'strip' },
+  vstrip: { name: '세로 4컷', aspect: 3 / 4, count: 4, shape: 'strip' },
+  grid: { name: '2×2 그리드', aspect: 3 / 4, count: 4, shape: 'grid' },
 };
 
 const FILTERS = [
@@ -25,11 +27,14 @@ const FILTERS = [
   { id: 'vintage', name: '빈티지', css: 'sepia(.55) contrast(.95) brightness(1.05)' },
 ];
 
-// 합성 기준 크기 (그리드 1200×1800, 스트립 600×1800 을 2배로 그려 1200×3600)
+// 합성 기준 크기 (그리드 1200×1800, 스트립은 너비 600 기준으로 그린 뒤 2배로 키운다 — 가로 컷이면 1200×3600)
 const SHEET_W = 1200;
 const SHEET_H = 1800;
 const STRIP_W = 600;
 const STRIP_SCALE = 2;
+const STRIP_MARGIN = 36; // 스트립의 바깥 여백
+const STRIP_GAP = 18; // 컷 사이 간격
+const STRIP_FOOT = 126; // 마지막 컷 아래, 문구가 들어가는 자리의 높이
 
 /* ---------- 프레임(배경지) 그리기 ---------- */
 
@@ -246,7 +251,7 @@ function fitScreen() {
 
 function applyAspect() {
   document.documentElement.style.setProperty('--ar', String(layout().aspect));
-  document.documentElement.dataset.layout = state.layout; // 휴대폰 결과 화면 배치가 사진 모양에 따라 달라진다
+  document.documentElement.dataset.layout = layout().shape; // 휴대폰 결과 화면 배치가 사진 모양(띠/엽서)에 따라 달라진다
 }
 
 /* ---------- 내 스티커 이미지 ----------
@@ -962,27 +967,28 @@ function drawFooter(ctx, cx, top, w, h, t, scale) {
   }
 }
 
-// 세로 띠 한 장 (600×1800 기준으로 그리고 STRIP_SCALE 배로 키운다)
+// 세로 띠 한 장 — 너비 600 기준으로 그리고 STRIP_SCALE 배로 키운다.
+// 높이는 컷 비율에 따라 달라진다: 가로 컷(4:3)이면 600×1800, 세로 컷(3:4)이면 600×3032
 function composeStrip(shots) {
+  const { aspect, count } = layout();
+  const cw = STRIP_W - STRIP_MARGIN * 2; // 528
+  const chh = Math.round(cw / aspect); // 가로 컷 396, 세로 컷 704
+  const photosBottom = STRIP_MARGIN + count * chh + (count - 1) * STRIP_GAP;
+  const sheetH = photosBottom + STRIP_FOOT;
+
   const c = document.createElement('canvas');
   c.width = STRIP_W * STRIP_SCALE;
-  c.height = SHEET_H * STRIP_SCALE;
+  c.height = sheetH * STRIP_SCALE;
   const ctx = c.getContext('2d');
   ctx.scale(STRIP_SCALE, STRIP_SCALE);
   const t = theme();
-  t.paint(ctx, STRIP_W, SHEET_H);
+  t.paint(ctx, STRIP_W, sheetH);
 
-  const mx = 36;
-  const cw = STRIP_W - mx * 2; // 528
-  const chh = Math.round(cw / LAYOUTS.strip.aspect); // 396
-  const gap = 18;
-  let y = 36;
-  for (let i = 0; i < 4; i++) {
-    drawPhoto(ctx, shots[i], i, mx, y, cw, chh, t);
-    y += chh + gap;
+  for (let i = 0; i < count; i++) {
+    drawPhoto(ctx, shots[i], i, STRIP_MARGIN, STRIP_MARGIN + i * (chh + STRIP_GAP), cw, chh, t);
   }
-  const footTop = y - gap + 8;
-  drawFooter(ctx, STRIP_W / 2, footTop, STRIP_W, SHEET_H - footTop, t, 1);
+  const footTop = photosBottom + 8;
+  drawFooter(ctx, STRIP_W / 2, footTop, STRIP_W, sheetH - footTop, t, 1);
   return c;
 }
 
@@ -1011,7 +1017,7 @@ function composeGrid(shots) {
 
 // 전송/저장용 최종 이미지
 function composeOutput(shots = state.shots) {
-  return state.layout === 'grid' ? composeGrid(shots) : composeStrip(shots);
+  return layout().shape === 'grid' ? composeGrid(shots) : composeStrip(shots);
 }
 
 /* ---------- 결과 화면 ---------- */
@@ -1207,7 +1213,7 @@ function renderHomePreview() {
   const shots = [0, 1, 2, 3].map(sampleShot);
   const out = composeOutput(shots);
   const pv = $('home-preview');
-  pv.width = state.layout === 'grid' ? 480 : 300;
+  pv.width = layout().shape === 'grid' ? 480 : 300;
   pv.height = Math.round((pv.width * out.height) / out.width);
   const ctx = pv.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
