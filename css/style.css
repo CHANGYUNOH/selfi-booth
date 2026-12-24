@@ -214,39 +214,34 @@ html, body {
 .hint { opacity: .65; font-size: .85rem; margin: 6px 0 0; }
 
 /* ---------- 촬영 ---------- */
-#screen-shoot .fit { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 28px; min-width: 760px; }
-.bar { width: 100%; display: flex; align-items: center; gap: 10px; }
-.bar__title { flex: 1; text-align: center; font-family: var(--cute); font-weight: 700; font-size: 1.8rem; }
+/* 카메라 화면이 창을 가득 채우고(컷 비율은 유지), 버튼들은 그 위에 겹쳐 놓는다.
+   다른 화면과 달리 fitScreen() 의 확대/축소를 쓰지 않는다. */
+#screen-shoot .fit { position: relative; width: 100vw; height: 100dvh; }
+.bar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+  pointer-events: none; /* 빈 곳은 뒤의 화면을 가리지 않는다 */
+}
+.bar > * { pointer-events: auto; }
+.bar__title { flex: 1; text-align: center; font-family: var(--cute); font-weight: 700; font-size: 1.6rem; pointer-events: none; }
+.bar__title span {
+  display: inline-block; padding: 2px 18px;
+  background: rgba(255, 248, 234, .92); border: 2.5px solid var(--ink); border-radius: 999px;
+}
 .bar__spacer { width: 130px; }
 
-.stage-wrap { display: flex; align-items: center; justify-content: center; padding-top: 22px; }
-.camera-shell {
-  background: var(--cream);
-  border: 4px solid var(--ink);
-  border-radius: 28px;
-  padding: 34px 14px 14px;
-  position: relative;
-  box-shadow: 6px 8px 0 var(--ink);
-}
-/* 동글동글한 귀 */
-.camera-shell::before, .camera-shell::after {
-  content: ""; position: absolute; top: -24px; width: 58px; height: 50px; z-index: -1;
-  background: var(--cream); border: 4px solid var(--ink); border-radius: 50%;
-}
-.camera-shell::before { left: 34px; }
-.camera-shell::after { right: 34px; }
-.camera-shell__lens { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; }
-.camera-shell__lens i { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 3px solid #a98a78; }
+.stage-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.camera-shell { position: relative; }
+.camera-shell__lens { position: absolute; top: 70px; left: 50%; z-index: 3; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; }
+.camera-shell__lens i { display: none; } /* 전체 화면에서는 촬영 중 표시등만 남긴다 */
 .camera-shell__lens b { width: 10px; height: 10px; border-radius: 50%; background: #e7d6cb; border: 2px solid var(--ink); }
 .camera-shell__lens b.on { background: #ff5b6e; animation: bulb .5s infinite alternate; }
 
 .stage {
   position: relative;
   aspect-ratio: var(--ar);
-  width: calc(880px * var(--ar)); /* .fit 이 창에 맞춰 줄어들므로, 크게 잡을수록 화면에서 카메라가 차지하는 몫이 커진다 */
+  width: min(100vw, calc(100dvh * var(--ar))); /* 컷 비율을 지키면서 창에 들어가는 가장 큰 크기 */
   background: #4a3a33;
-  border: 3px solid var(--ink);
-  border-radius: 16px;
   overflow: hidden;
 }
 .stage video, .stage #freeze, .stage #sample-view {
@@ -257,12 +252,12 @@ html, body {
 #freeze.show, #sample-view.show { display: block; }
 /* 함께 찍는 친구 — 카메라 화면 위에 겹쳐 보여 준다 */
 #buddy { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.stage__buddy { position: absolute; top: 10px; right: 10px; z-index: 2; }
-.stage .btn--mini { font-size: 1.05rem; padding: 6px 14px; }
+.stage__buddy { position: absolute; top: 64px; right: 12px; z-index: 2; } /* 오른쪽 위 구석 버튼(효과음·전체 화면) 아래 */
+.stage .btn--mini { font-size: 1rem; padding: 6px 14px; }
 #countdown {
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
-  font-family: var(--cute); font-size: 230px; font-weight: 700;
+  font-family: var(--cute); font-size: min(420px, 48vmin); font-weight: 700;
   color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill;
   pointer-events: none;
 }
@@ -283,7 +278,7 @@ html, body {
 
 .thumbs { display: flex; gap: 8px; justify-content: center; }
 .thumb {
-  width: 84px; aspect-ratio: var(--ar);
+  width: 72px; aspect-ratio: var(--ar);
   border-radius: 10px; border: 2.5px dashed var(--ink);
   background: var(--white) center / cover no-repeat;
   display: flex; align-items: center; justify-content: center;
@@ -295,11 +290,21 @@ html, body {
 .thumbs--result .thumb { width: 78px; cursor: pointer; }
 .thumbs--result { justify-content: flex-start; flex-wrap: wrap; }
 
+/* 화면 아래에 겹쳐 놓는 버튼 묶음 */
+.shoot-dock {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 12px 12px;
+  pointer-events: none;
+}
+.shoot-dock > * { pointer-events: auto; }
 .shoot-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .settings-row {
   display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; align-items: center;
-  font-size: .85rem; padding-bottom: 6px;
+  font-size: .85rem; padding: 5px 14px;
+  background: rgba(255, 248, 234, .92); border: 2.5px solid var(--ink); border-radius: 16px;
 }
+/* 찍는 동안에는 컷 번호만 남겨 화면을 가리지 않는다 */
+.shooting .shoot-controls, .shooting .settings-row, .shooting .demo-banner { display: none; }
 select, input[type="text"] {
   font: inherit; color: var(--ink); background: var(--white);
   border: 2.5px solid var(--ink); border-radius: 12px; padding: 6px 8px; max-width: 220px;
@@ -451,21 +456,15 @@ select, input[type="text"] {
   .layout-icon--grid i { width: 11px; height: 15px; }
   .hint { display: none; }
 
-  /* 촬영: 카메라 화면이 남는 높이를 가져간다 */
-  #screen-shoot .fit { min-width: 0; padding: 10px 6px 12px; gap: 8px; justify-content: center; }
-  .stage .btn--mini { font-size: .74rem; padding: 3px 9px; }
-  .stage__buddy { top: 6px; right: 6px; }
-  .bar { gap: 6px; }
-  .bar__title { font-size: 1.4rem; }
+  /* 촬영 */
+  #screen-shoot .fit { width: 100vw; height: 100dvh; }
+  .stage .btn--mini { font-size: .8rem; padding: 4px 10px; }
+  .stage__buddy { top: 8px; right: 8px; }
+  .bar { gap: 6px; padding: 10px; }
+  .bar__title { font-size: 1.3rem; }
   .bar__spacer { width: 92px; }
-  .stage-wrap { padding-top: 20px; }
-  .camera-shell { padding: 28px 6px 6px; border-radius: 22px; box-shadow: 5px 6px 0 var(--ink); }
-  .camera-shell::before, .camera-shell::after { top: -20px; width: 48px; height: 42px; }
-  .camera-shell::before { left: 26px; }
-  .camera-shell::after { right: 26px; }
-  .camera-shell__lens { top: 6px; }
-  .stage { width: min(356px, calc((var(--fit-h, 700px) - 388px) * var(--ar))); border-radius: 12px; }
-  #countdown { font-size: 130px; -webkit-text-stroke-width: 4px; }
+  .camera-shell__lens { top: 60px; }
+  #countdown { -webkit-text-stroke-width: 4px; }
   .demo-banner { font-size: .74rem; padding: 4px 10px; }
   .thumb { width: auto; height: 44px; }
   .shoot-controls { gap: 10px; }

@@ -227,6 +227,10 @@ const MOBILE_W = 390;
 function fitScreen() {
   const el = document.querySelector('.screen.active .fit');
   if (!el) return;
+  if (state.screen === 'shoot') {
+    el.style.transform = ''; // 촬영 화면은 카메라가 창을 가득 채우도록 CSS 가 직접 크기를 잡는다
+    return;
+  }
   if (MOBILE.matches) {
     const scale = window.innerWidth / MOBILE_W;
     document.documentElement.style.setProperty('--fit-h', Math.floor(window.innerHeight / scale) + 'px');
@@ -288,12 +292,10 @@ async function loadStickers() {
 }
 
 /* ---------- 함께 찍는 친구 ----------
-   컷마다 친구 한 명이 무작위 자리에 선다. 촬영 화면과 완성 사진이 같은 자리를 쓰도록
+   컷마다 친구 한 명이 오른쪽 아래에 선다. 촬영 화면과 완성 사진에 같은 친구가 나오도록
    한 번 뽑은 배치(buddyPlan)를 기억해 두고, 촬영을 새로 시작하거나 친구를 바꾸면 다시 뽑는다. */
 
-let buddyPlan = null; // 컷별 친구와 자리 — [{ n: 스티커 번호, spot, tilt } | null], 아직 안 뽑았으면 null
-
-const randomItem = (list) => list[Math.floor(Math.random() * list.length)];
+let buddyPlan = null; // 컷별 친구 — [{ n: 스티커 번호, tilt: 기울기 } | null], 아직 안 뽑았으면 null
 
 function shuffled(list) {
   const out = [...list];
@@ -304,21 +306,15 @@ function shuffled(list) {
   return out;
 }
 
-// 컷마다 설 친구와 자리를 무작위로 뽑는다. 골고루일 때는 컷마다 다른 친구가, 이웃한 컷은 다른 자리가 나온다
+// 컷마다 설 친구를 뽑는다. 골고루일 때는 컷마다 다른 친구가 무작위로 나온다
 function rollBuddies() {
   const count = layout().count;
   if (!cutouts.length || state.buddy === 'none') return Array(count).fill(null);
   const order = shuffled(cutouts.map((_, n) => n));
-  const plan = [];
-  for (let i = 0; i < count; i++) {
-    const n = state.buddy === 'mix' ? order[i % order.length] : state.buddy % cutouts.length;
-    const spots = buddySpotsFor(cutouts[n]);
-    const previous = i ? plan[i - 1].spot : null;
-    const fresh = spots.filter((spot) => spot !== previous);
-    const spot = randomItem(fresh.length ? fresh : spots);
-    plan.push({ n, spot, tilt: (Math.random() * 2 - 1) * BUDDY_TILT_MAX });
-  }
-  return plan;
+  return Array.from({ length: count }, (_, i) => ({
+    n: state.buddy === 'mix' ? order[i % order.length] : state.buddy % cutouts.length,
+    tilt: (Math.random() * 2 - 1) * BUDDY_TILT_MAX,
+  }));
 }
 
 function rerollBuddies() {
@@ -330,7 +326,7 @@ function drawCutBuddy(ctx, i, x, y, w, h) {
   if (!buddyPlan) buddyPlan = rollBuddies();
   const buddy = buddyPlan[i];
   if (!buddy) return;
-  drawBuddy(ctx, cutouts[buddy.n], buddy.spot, buddy.tilt, x, y, w, h);
+  drawBuddy(ctx, cutouts[buddy.n], buddy.tilt, x, y, w, h);
 }
 
 function buddyLabel() {
@@ -344,7 +340,7 @@ function renderBuddy(i = currentCut) {
   currentCut = i;
   const c = $('buddy');
   const aspect = layout().aspect;
-  c.width = aspect >= 1 ? 800 : 600;
+  c.width = aspect >= 1 ? 1600 : 1200; // 창을 가득 채워도 흐려 보이지 않을 만큼
   c.height = Math.round(c.width / aspect);
   drawCutBuddy(c.getContext('2d'), i, 0, 0, c.width, c.height);
   const btn = $('btn-buddy');
@@ -735,6 +731,7 @@ async function runSequence(indices) {
   const token = ++seqToken;
   const alive = () => token === seqToken;
   state.busy = true;
+  $('screen-shoot').classList.add('shooting');
   $('btn-shoot').disabled = true;
   $('upload-label').style.visibility = 'hidden';
   $('rec-dot').classList.add('on');
@@ -792,6 +789,7 @@ async function runSequence(indices) {
       $('rec-dot').classList.remove('on');
       $('upload-label').style.visibility = '';
       $('btn-shoot').disabled = !canShoot();
+      $('screen-shoot').classList.remove('shooting');
       renderBuddy(); // 찍는 동안 숨겼던 친구 버튼을 되돌린다
     }
   }
@@ -800,6 +798,7 @@ async function runSequence(indices) {
 function cancelSequence() {
   seqToken++;
   state.busy = false;
+  $('screen-shoot').classList.remove('shooting');
   $('countdown').textContent = '';
   $('freeze').classList.remove('show');
   $('rec-dot').classList.remove('on');
@@ -822,7 +821,7 @@ function enterShoot(retakeIndex = null) {
   state.retakeIndex = retakeIndex;
   if (retakeIndex === null) {
     state.shots = [];
-    rerollBuddies(); // 새로 찍을 때마다 친구와 자리를 다시 뽑는다 (한 컷만 다시 찍을 때는 그대로)
+    rerollBuddies(); // 새로 찍을 때마다 친구를 다시 뽑는다 (한 컷만 다시 찍을 때는 그대로)
   }
   applyAspect();
   video.classList.toggle('mirror', state.mirror);
