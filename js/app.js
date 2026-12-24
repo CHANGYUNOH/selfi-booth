@@ -3,7 +3,7 @@
 /* =========================================================
    크리스마스 셀프 포토부스
    흐름: 입구(home) → 촬영(shoot) → 결과/QR 전송(result)
-   그림(캐릭터·샘플 사진)은 mascots.js, QR 은 qr.js
+   그림(캐릭터·샘플 사진)은 mascots.js, 함께 찍는 친구는 buddy.js, QR 은 qr.js
    ========================================================= */
 
 const $ = (id) => document.getElementById(id);
@@ -151,7 +151,7 @@ const THEMES = [
 /* ---------- 상태 ---------- */
 
 const STORE_KEY = 'selfie-booth-settings';
-const SAVED_FIELDS = ['layout', 'countdown', 'mirror', 'deviceId', 'theme', 'filter', 'caption', 'showDate', 'muted'];
+const SAVED_FIELDS = ['layout', 'countdown', 'mirror', 'deviceId', 'theme', 'filter', 'caption', 'showDate', 'muted', 'buddy'];
 
 const state = {
   layout: 'strip',
@@ -163,6 +163,7 @@ const state = {
   caption: 'Merry Christmas',
   showDate: true,
   muted: false,
+  buddy: 'mix', // 함께 찍는 친구: 'mix'(컷마다 다르게) | 'none' | 스티커 번호
   shots: [], // 컷별 canvas
   retakeIndex: null, // 한 컷만 다시 찍을 때 그 번호
   demo: false, // 카메라가 없어 샘플 사진으로 진행 중
@@ -182,6 +183,8 @@ function loadSettings() {
   if (!FILTERS.some((f) => f.id === state.filter)) state.filter = 'none';
   if (![3, 5, 10].includes(state.countdown)) state.countdown = 3;
   if (typeof state.caption !== 'string') state.caption = 'Merry Christmas';
+  const pickedOne = Number.isInteger(state.buddy) && state.buddy >= 0;
+  if (state.buddy !== 'mix' && state.buddy !== 'none' && !pickedOne) state.buddy = 'mix';
 }
 
 function saveSettings() {
@@ -247,6 +250,8 @@ function applyAspect() {
    입구 장식과 프레임 문구 양옆에 쓴다. 폴더가 비어 있으면 기본 캐릭터를 그린다. */
 
 let stickers = []; // 불러온 Image 목록
+let cutouts = []; // 배경을 투명하게 따낸 스티커 — 사진 컷 구석에 함께 찍히는 친구
+let currentCut = 0; // 촬영 화면에 지금 보이는 컷 번호
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -271,11 +276,52 @@ async function loadStickers() {
   stickers = loaded.filter((r) => r.status === 'fulfilled').map((r) => r.value);
   const failed = loaded.length - stickers.length;
   if (failed) toast(`스티커 이미지 ${failed}개를 열지 못했습니다.`);
+  cutouts = stickers.map(makeCutout).filter(Boolean);
   if (stickers.length) {
     for (const k of Object.keys(sampleCache)) delete sampleCache[k]; // 샘플 사진도 스티커로 다시 만든다
     renderMascots();
     renderHomePreview();
+    renderBuddy();
   }
+}
+
+/* ---------- 함께 찍는 친구 ---------- */
+
+// i 번 컷에 함께 찍힐 친구 (없으면 null)
+function buddyFor(i) {
+  if (!cutouts.length || state.buddy === 'none') return null;
+  if (state.buddy === 'mix') return cutouts[(i * 3) % cutouts.length];
+  return cutouts[state.buddy % cutouts.length];
+}
+
+function buddyLabel() {
+  if (state.buddy === 'none') return '친구: 없음';
+  if (state.buddy === 'mix') return '친구: 골고루';
+  return `친구: ${(state.buddy % cutouts.length) + 1}/${cutouts.length}`;
+}
+
+// 촬영 화면 위에 친구를 겹쳐 보여 준다 — 완성 사진과 같은 자리라 보면서 포즈를 맞출 수 있다
+function renderBuddy(i = currentCut) {
+  currentCut = i;
+  const c = $('buddy');
+  const aspect = layout().aspect;
+  c.width = aspect >= 1 ? 800 : 600;
+  c.height = Math.round(c.width / aspect);
+  const buddy = buddyFor(i);
+  if (buddy) drawBuddy(c.getContext('2d'), buddy, i, 0, 0, c.width, c.height);
+  const btn = $('btn-buddy');
+  btn.hidden = !cutouts.length;
+  btn.textContent = buddyLabel();
+}
+
+// 버튼을 누를 때마다 골고루 → 1번 → 2번 → … → 없음 순서로 바꾼다
+function cycleBuddy() {
+  if (!cutouts.length) return;
+  if (state.buddy === 'mix') state.buddy = 0;
+  else if (state.buddy === 'none') state.buddy = 'mix';
+  else state.buddy = state.buddy + 1 < cutouts.length ? state.buddy + 1 : 'none';
+  saveSettings();
+  renderBuddy();
 }
 
 // 스티커를 흰 둥근 카드 위에 올려 그린다 (배경이 흰 이미지도 자연스럽게 보이도록)
@@ -300,7 +346,7 @@ function drawStickerCard(ctx, img, cx, cy, box, rot = 0) {
 
 // 샘플 사진 가운데에 스티커 한 장을 크게 올린다
 function stickerSubject(ctx, w, h, n) {
-  const img = stickers[(n * 3) % stickers.length];
+  const img = stickers[(n * 3 + 6) % stickers.length]; // 같은 컷의 친구(buddyFor)와 겹치지 않게 어긋나게 고른다
   drawStickerCard(ctx, img, w / 2, h * 0.5, Math.min(w, h) * 0.66, [-0.05, 0.04, -0.03, 0.05][n]);
 }
 
@@ -570,6 +616,7 @@ function renderThumbs(containerId, current, onClick) {
 
 function setShotLabel(i) {
   $('shot-label').textContent = i + 1 + ' / ' + layout().count;
+  renderBuddy(i);
 }
 
 function restartAnim(el, cls) {
@@ -729,7 +776,8 @@ async function handleFiles(files) {
 
 /* ---------- 합성 ---------- */
 
-function drawPhoto(ctx, shot, x, y, w, h, t) {
+// i = 컷 번호 (함께 찍는 친구를 고르는 데 쓴다)
+function drawPhoto(ctx, shot, i, x, y, w, h, t) {
   // 둥근 흰 테두리 + 둥글게 잘린 사진
   rrect(ctx, x - 8, y - 8, w + 16, h + 16, 22);
   ctx.fillStyle = t.mat;
@@ -750,7 +798,10 @@ function drawPhoto(ctx, shot, x, y, w, h, t) {
     else sh = sw / da;
     if ('filter' in ctx) ctx.filter = filterCss();
     ctx.drawImage(shot, (shot.width - sw) / 2, (shot.height - sh) / 2, sw, sh, x, y, w, h);
+    if ('filter' in ctx) ctx.filter = 'none'; // 친구에게는 사진 필터를 입히지 않는다
   }
+  const buddy = buddyFor(i);
+  if (buddy) drawBuddy(ctx, buddy, i, x, y, w, h);
   ctx.restore();
 }
 
@@ -824,7 +875,7 @@ function composeStrip(shots) {
   const gap = 18;
   let y = 36;
   for (let i = 0; i < 4; i++) {
-    drawPhoto(ctx, shots[i], mx, y, cw, chh, t);
+    drawPhoto(ctx, shots[i], i, mx, y, cw, chh, t);
     y += chh + gap;
   }
   const footTop = y - gap + 8;
@@ -848,7 +899,7 @@ function composeGrid(shots) {
   for (let i = 0; i < 4; i++) {
     const x = m + (i % 2) * (cw + gap);
     const y = m + Math.floor(i / 2) * (chh + gap);
-    drawPhoto(ctx, shots[i], x, y, cw, chh, t);
+    drawPhoto(ctx, shots[i], i, x, y, cw, chh, t);
   }
   const footTop = m + chh * 2 + gap + 8;
   drawFooter(ctx, SHEET_W / 2, footTop, SHEET_W, SHEET_H - footTop, t, 1.9);
@@ -1114,6 +1165,7 @@ function bindEvents() {
     }
   });
   $('btn-shoot').addEventListener('click', startShooting);
+  $('btn-buddy').addEventListener('click', cycleBuddy);
   $('btn-retry-cam').addEventListener('click', () => {
     if (!state.busy) startCamera();
   });
