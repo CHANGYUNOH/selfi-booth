@@ -126,6 +126,9 @@ function makeCutout(img) {
     return null;
   }
   const px = data.data;
+  // 네 귀퉁이가 이미 투명하면 배경을 따낸 이미지다 → 손대지 않고 그대로 쓴다
+  const corners = [0, w - 1, (h - 1) * w, h * w - 1];
+  if (corners.every((p) => px[p * 4 + 3] < 16)) return c;
   const mask = buddyBackgroundMask(px, w, h);
   for (let p = 0; p < w * h; p++) {
     const o = p * 4;
