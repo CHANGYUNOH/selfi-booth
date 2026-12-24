@@ -163,7 +163,7 @@ const state = {
   caption: 'Merry Christmas',
   showDate: true,
   muted: false,
-  buddy: 'mix', // 함께 찍는 친구: 'mix'(컷마다 다르게) | 'none' | 스티커 번호
+  buddy: 'mix', // 함께 찍는 친구: 'mix'(컷마다 다르게) | 'none' | 고른 스티커 번호 배열
   shots: [], // 컷별 canvas
   retakeIndex: null, // 한 컷만 다시 찍을 때 그 번호
   demo: false, // 카메라가 없어 샘플 사진으로 진행 중
@@ -183,8 +183,13 @@ function loadSettings() {
   if (!FILTERS.some((f) => f.id === state.filter)) state.filter = 'none';
   if (![3, 5, 10].includes(state.countdown)) state.countdown = 3;
   if (typeof state.caption !== 'string') state.caption = 'Merry Christmas';
-  const pickedOne = Number.isInteger(state.buddy) && state.buddy >= 0;
-  if (state.buddy !== 'mix' && state.buddy !== 'none' && !pickedOne) state.buddy = 'mix';
+  if (Number.isInteger(state.buddy)) state.buddy = [state.buddy]; // 예전에는 번호 하나만 저장했다
+  if (Array.isArray(state.buddy)) {
+    state.buddy = [...new Set(state.buddy.filter((n) => Number.isInteger(n) && n >= 0))];
+    if (!state.buddy.length) state.buddy = 'mix';
+  } else if (state.buddy !== 'none') {
+    state.buddy = 'mix';
+  }
 }
 
 function saveSettings() {
@@ -277,6 +282,7 @@ async function loadStickers() {
   const failed = loaded.length - stickers.length;
   if (failed) toast(`스티커 이미지 ${failed}개를 열지 못했습니다.`);
   cutouts = stickers.map(makeCutout).filter(Boolean);
+  buildBuddyGrid();
   if (stickers.length) {
     for (const k of Object.keys(sampleCache)) delete sampleCache[k]; // 샘플 사진도 스티커로 다시 만든다
     renderMascots();
@@ -287,17 +293,42 @@ async function loadStickers() {
 
 /* ---------- 함께 찍는 친구 ---------- */
 
-// i 번 컷에 함께 찍힐 친구 (없으면 null)
-function buddyFor(i) {
-  if (!cutouts.length || state.buddy === 'none') return null;
-  if (state.buddy === 'mix') return cutouts[(i * 3) % cutouts.length];
-  return cutouts[state.buddy % cutouts.length];
+// 지금 고른 친구 번호들 (스티커가 줄어 없어진 번호는 뺀다)
+function pickedBuddies() {
+  return Array.isArray(state.buddy) ? state.buddy.filter((n) => n < cutouts.length) : [];
+}
+
+// 컷에 차례로 세울 친구들. 골고루일 때는 비슷한 캐릭터가 이어지지 않게 건너뛰며 고른다
+function buddyPool() {
+  if (!cutouts.length || state.buddy === 'none') return [];
+  if (state.buddy !== 'mix') return pickedBuddies().map((n) => cutouts[n]);
+  const step = cutouts.length % BUDDY_MIX_STEP ? BUDDY_MIX_STEP : 1;
+  return cutouts.map((_, n) => cutouts[(n * step) % cutouts.length]);
+}
+
+// i 번 컷에 함께 찍힐 친구들 — [{ cutout, spot }]
+function buddiesFor(i) {
+  const pool = buddyPool();
+  if (!pool.length) return [];
+  const perCut = (cut) => Math.min(buddySpots(cut).length, pool.length);
+  let before = 0; // 앞 컷들에 이미 선 친구 수 — 이어서 다음 친구부터 세운다
+  for (let cut = 0; cut < i; cut++) before += perCut(cut);
+  return buddySpots(i)
+    .slice(0, perCut(i))
+    .map((spot, j) => {
+      const cutout = pool[(before + j) % pool.length];
+      return { cutout, spot: buddySpotFor(cutout, spot) };
+    });
+}
+
+function drawBuddies(ctx, i, x, y, w, h) {
+  for (const { cutout, spot } of buddiesFor(i)) drawBuddy(ctx, cutout, spot, x, y, w, h);
 }
 
 function buddyLabel() {
-  if (state.buddy === 'none') return '친구: 없음';
   if (state.buddy === 'mix') return '친구: 골고루';
-  return `친구: ${(state.buddy % cutouts.length) + 1}/${cutouts.length}`;
+  const count = pickedBuddies().length;
+  return count ? `친구: ${count}명` : '친구: 없음';
 }
 
 // 촬영 화면 위에 친구를 겹쳐 보여 준다 — 완성 사진과 같은 자리라 보면서 포즈를 맞출 수 있다
@@ -307,21 +338,89 @@ function renderBuddy(i = currentCut) {
   const aspect = layout().aspect;
   c.width = aspect >= 1 ? 800 : 600;
   c.height = Math.round(c.width / aspect);
-  const buddy = buddyFor(i);
-  if (buddy) drawBuddy(c.getContext('2d'), buddy, i, 0, 0, c.width, c.height);
+  drawBuddies(c.getContext('2d'), i, 0, 0, c.width, c.height);
   const btn = $('btn-buddy');
   btn.hidden = !cutouts.length;
-  btn.textContent = buddyLabel();
+  btn.textContent = buddyLabel() + ' ▾';
 }
 
-// 버튼을 누를 때마다 골고루 → 1번 → 2번 → … → 없음 순서로 바꾼다
-function cycleBuddy() {
-  if (!cutouts.length) return;
-  if (state.buddy === 'mix') state.buddy = 0;
-  else if (state.buddy === 'none') state.buddy = 'mix';
-  else state.buddy = state.buddy + 1 < cutouts.length ? state.buddy + 1 : 'none';
+// 친구 선택 창의 칸 하나 (value: 'mix' | 'none' | 스티커 번호)
+function buddyTile(value, label, picture) {
+  const tile = document.createElement('button');
+  tile.type = 'button';
+  tile.className = 'buddy-tile';
+  tile.dataset.value = String(value);
+  if (picture) {
+    tile.setAttribute('aria-label', label);
+    tile.append(picture);
+  } else {
+    tile.textContent = label;
+  }
+  tile.addEventListener('click', () => pickBuddy(value));
+  return tile;
+}
+
+// 친구 얼굴을 작게 그린 그림
+function buddyThumb(cutout) {
+  const c = document.createElement('canvas');
+  c.width = c.height = BUDDY_THUMB;
+  const k = Math.min(BUDDY_THUMB / cutout.width, BUDDY_THUMB / cutout.height);
+  const w = cutout.width * k;
+  const h = cutout.height * k;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(cutout, (BUDDY_THUMB - w) / 2, (BUDDY_THUMB - h) / 2, w, h);
+  return c;
+}
+
+// 선택 창의 목록을 만든다 — 스티커를 다 불러온 뒤 한 번만
+function buildBuddyGrid() {
+  const tiles = [buddyTile('mix', '골고루'), buddyTile('none', '없음')];
+  cutouts.forEach((cutout, k) => tiles.push(buddyTile(k, `친구 ${k + 1}`, buddyThumb(cutout))));
+  $('buddy-grid').replaceChildren(...tiles);
+}
+
+function markBuddyGrid() {
+  const picked = pickedBuddies().map(String);
+  const mode = picked.length ? '' : state.buddy === 'mix' ? 'mix' : 'none';
+  for (const tile of $('buddy-grid').children) {
+    const on = tile.dataset.value === mode || picked.includes(tile.dataset.value);
+    tile.setAttribute('aria-pressed', String(on));
+  }
+}
+
+function openBuddyPicker() {
+  if (!cutouts.length || state.busy) return;
+  markBuddyGrid();
+  $('buddy-modal').hidden = false;
+  const picked = $('buddy-grid').querySelector('[aria-pressed="true"]');
+  if (picked) {
+    picked.scrollIntoView({ block: 'nearest' });
+    picked.focus({ preventScroll: true });
+  }
+}
+
+function closeBuddyPicker() {
+  const modal = $('buddy-modal');
+  if (modal.hidden) return;
+  const hadFocus = modal.contains(document.activeElement);
+  modal.hidden = true;
+  if (hadFocus) $('btn-buddy').focus(); // 포커스가 사라지지 않게 연 버튼으로 돌려준다
+}
+
+// 골고루·없음은 바로 닫고, 캐릭터는 여러 명을 켰다 껐다 할 수 있게 창을 열어 둔다
+function pickBuddy(value) {
+  if (Number.isInteger(value)) {
+    const picked = pickedBuddies();
+    const next = picked.includes(value) ? picked.filter((n) => n !== value) : [...picked, value];
+    state.buddy = next.length ? next : 'none';
+  } else {
+    state.buddy = value;
+  }
   saveSettings();
   renderBuddy();
+  if (Number.isInteger(value)) markBuddyGrid();
+  else closeBuddyPicker();
 }
 
 // 스티커를 흰 둥근 카드 위에 올려 그린다 (배경이 흰 이미지도 자연스럽게 보이도록)
@@ -346,7 +445,7 @@ function drawStickerCard(ctx, img, cx, cy, box, rot = 0) {
 
 // 샘플 사진 가운데에 스티커 한 장을 크게 올린다
 function stickerSubject(ctx, w, h, n) {
-  const img = stickers[(n * 3 + 6) % stickers.length]; // 같은 컷의 친구(buddyFor)와 겹치지 않게 어긋나게 고른다
+  const img = stickers[(n * 3 + 6) % stickers.length]; // 컷마다 다른 스티커가 나오게 건너뛰며 고른다
   drawStickerCard(ctx, img, w / 2, h * 0.5, Math.min(w, h) * 0.66, [-0.05, 0.04, -0.03, 0.05][n]);
 }
 
@@ -800,8 +899,7 @@ function drawPhoto(ctx, shot, i, x, y, w, h, t) {
     ctx.drawImage(shot, (shot.width - sw) / 2, (shot.height - sh) / 2, sw, sh, x, y, w, h);
     if ('filter' in ctx) ctx.filter = 'none'; // 친구에게는 사진 필터를 입히지 않는다
   }
-  const buddy = buddyFor(i);
-  if (buddy) drawBuddy(ctx, buddy, i, x, y, w, h);
+  drawBuddies(ctx, i, x, y, w, h);
   ctx.restore();
 }
 
@@ -1130,6 +1228,7 @@ function goHome() {
   state.shots = [];
   state.retakeIndex = null;
   closeQr();
+  closeBuddyPicker();
   renderHomePreview();
   showScreen('home');
 }
@@ -1165,7 +1264,11 @@ function bindEvents() {
     }
   });
   $('btn-shoot').addEventListener('click', startShooting);
-  $('btn-buddy').addEventListener('click', cycleBuddy);
+  $('btn-buddy').addEventListener('click', openBuddyPicker);
+  $('buddy-close').addEventListener('click', closeBuddyPicker);
+  $('buddy-modal').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeBuddyPicker();
+  });
   $('btn-retry-cam').addEventListener('click', () => {
     if (!state.busy) startCamera();
   });
@@ -1223,9 +1326,11 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       closeQr();
+      closeBuddyPicker();
       return;
     }
     if (e.code !== 'Space' && e.code !== 'Enter') return;
+    if (!$('buddy-modal').hidden) return; // 친구를 고르는 동안에는 촬영 단축키를 막는다
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
     if (state.screen === 'home') {

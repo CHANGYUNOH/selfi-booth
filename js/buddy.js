@@ -1,7 +1,7 @@
 'use strict';
 
 /* =========================================================
-   함께 찍는 친구 — 스티커 캐릭터를 사진 컷 구석에 올린다.
+   함께 찍는 친구 — 스티커 캐릭터를 사진 컷의 네 구석에 올린다.
    스티커 이미지는 배경이 흰색이라, 가장자리에서 이어진 흰 부분을 투명하게 따낸 뒤 쓴다.
    (캐릭터 몸통의 흰색은 외곽선에 막혀 있어 그대로 남는다)
    ========================================================= */
@@ -12,14 +12,59 @@ const BUDDY_GAP = 4; // 외곽선의 틈이 이 값의 두 배(점)보다 좁으
 const BUDDY_BOX = 0.78; // 컷의 짧은 변에 대한 캐릭터 칸 크기
 const BUDDY_INSET_X = 0.34; // 칸 중심이 컷 옆 가장자리에서 떨어진 거리(칸 크기 대비)
 const BUDDY_INSET_Y = 0.38; // 칸 중심이 컷 아래 가장자리에서 떨어진 거리 — 0.5 보다 작아 발끝이 살짝 잘린다
+const BUDDY_INSET_TOP = 0.44; // 위쪽 자리는 머리가 덜 잘리게 조금 더 안쪽에 둔다
+const BUDDY_TOP_SCALE = 0.62; // 위쪽 자리는 얼굴을 가리지 않게 작게 그린다
+const BUDDY_THUMB = 160; // 친구 선택 창의 썸네일 한 변(px)
+const BUDDY_CUT_OFF_BAND = 0.03; // 그림 높이의 이 비율만큼을 '맨 아래 띠'로 본다
+const BUDDY_CUT_OFF_MIN = 0.5; // 맨 아래 띠가 가장 넓은 줄의 이 비율보다 넓으면 아래가 잘린 그림으로 본다
+const BUDDY_MIX_STEP = 7; // 골고루일 때 스티커를 건너뛰는 간격
 
-// 컷 번호별 자리. side: 1 = 오른쪽, -1 = 왼쪽
+// 컷 번호별 자리 목록 — 컷마다 한두 명이 서로 다른 구석에 선다.
+// side: 1 = 오른쪽, -1 = 왼쪽 / top: 위쪽 구석 여부 / 고른 친구가 한 명뿐이면 첫 자리만 쓴다
 const BUDDY_SPOTS = [
-  { side: 1, tilt: 0.05 },
-  { side: -1, tilt: -0.06 },
-  { side: 1, tilt: -0.04 },
-  { side: -1, tilt: 0.05 },
+  [{ side: 1, top: false, tilt: 0.05 }],
+  [{ side: -1, top: false, tilt: -0.06 }, { side: 1, top: true, tilt: 0.08 }],
+  [{ side: 1, top: true, tilt: -0.07 }, { side: -1, top: false, tilt: 0.04 }],
+  [{ side: -1, top: true, tilt: 0.07 }, { side: 1, top: false, tilt: -0.04 }],
 ];
+
+function buddySpots(cut) {
+  return BUDDY_SPOTS[cut % BUDDY_SPOTS.length];
+}
+
+const buddyCutOffCache = new WeakMap();
+
+// 한 줄에서 불투명한 점의 수
+function buddySolidInRow(px, w, y) {
+  let solid = 0;
+  for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 128) solid++;
+  return solid;
+}
+
+// 그림이 아래에서 반듯하게 잘린 상반신인지 — 그림 맨 아래 띠가 가장 넓은 줄의 절반보다 넓으면 그렇다고 본다
+// (발끝까지 그려진 그림은 아래로 갈수록 좁아진다). 이런 그림은 위쪽 자리에 두면 잘린 선이 드러나므로 아래쪽에만 세운다
+function buddyIsCutOff(cutout) {
+  if (buddyCutOffCache.has(cutout)) return buddyCutOffCache.get(cutout);
+  const w = cutout.width;
+  const h = cutout.height;
+  const px = cutout.getContext('2d').getImageData(0, 0, w, h).data;
+  const rows = Array.from({ length: h }, (_, y) => buddySolidInRow(px, w, y));
+  const top = rows.findIndex((n) => n > 0);
+  const bottom = rows.findLastIndex((n) => n > 0);
+  let cutOff = false;
+  if (top >= 0) {
+    const band = Math.max(2, Math.round((bottom - top) * BUDDY_CUT_OFF_BAND));
+    const bandWidest = Math.max(...rows.slice(Math.max(top, bottom - band), bottom + 1));
+    cutOff = bandWidest > Math.max(...rows) * BUDDY_CUT_OFF_MIN;
+  }
+  buddyCutOffCache.set(cutout, cutOff);
+  return cutOff;
+}
+
+// 친구가 실제로 설 자리 — 잘린 그림은 같은 쪽 아래 구석으로 내린다 (한 컷의 자리들은 좌우가 달라 겹치지 않는다)
+function buddySpotFor(cutout, spot) {
+  return spot.top && buddyIsCutOff(cutout) ? { ...spot, top: false } : spot;
+}
 
 // 배경 후보(밝거나 이미 투명한 점)를 표시한 배열 (1 = 후보)
 function buddyLightMask(px, w, h) {
@@ -148,12 +193,11 @@ function makeCutout(img) {
   return c;
 }
 
-// (x, y, w, h) 컷의 아래 구석에 친구를 그린다. slot = 컷 번호 (자리·기울기를 정한다)
-function drawBuddy(ctx, cutout, slot, x, y, w, h) {
-  const spot = BUDDY_SPOTS[slot % BUDDY_SPOTS.length];
-  const box = Math.min(w, h) * BUDDY_BOX;
+// (x, y, w, h) 컷의 한 구석(spot)에 친구를 그린다
+function drawBuddy(ctx, cutout, spot, x, y, w, h) {
+  const box = Math.min(w, h) * BUDDY_BOX * (spot.top ? BUDDY_TOP_SCALE : 1);
   const cx = spot.side > 0 ? x + w - box * BUDDY_INSET_X : x + box * BUDDY_INSET_X;
-  const cy = y + h - box * BUDDY_INSET_Y;
+  const cy = spot.top ? y + box * BUDDY_INSET_TOP : y + h - box * BUDDY_INSET_Y;
   const k = Math.min(box / cutout.width, box / cutout.height);
   const dw = cutout.width * k;
   const dh = cutout.height * k;
