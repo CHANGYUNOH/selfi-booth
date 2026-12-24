@@ -1,7 +1,7 @@
 'use strict';
 
 /* =========================================================
-   함께 찍는 친구 — 스티커 캐릭터를 사진 컷의 네 구석에 올린다.
+   함께 찍는 친구 — 스티커 캐릭터를 사진 컷 가장자리에 올린다.
    스티커 이미지는 배경이 흰색이라, 가장자리에서 이어진 흰 부분을 투명하게 따낸 뒤 쓴다.
    (캐릭터 몸통의 흰색은 외곽선에 막혀 있어 그대로 남는다)
    ========================================================= */
@@ -9,28 +9,23 @@
 const BUDDY_BG_MIN = 236; // 이 값 이상으로 밝은(r·g·b 모두) 점을 배경으로 본다
 const BUDDY_EDGE_DARK = 90; // 경계에서 이 값보다 어두운 점은 외곽선으로 보고 그대로 둔다
 const BUDDY_GAP = 4; // 외곽선의 틈이 이 값의 두 배(점)보다 좁으면 막힌 것으로 본다
-const BUDDY_BOX = 0.78; // 컷의 짧은 변에 대한 캐릭터 칸 크기
-const BUDDY_INSET_X = 0.34; // 칸 중심이 컷 옆 가장자리에서 떨어진 거리(칸 크기 대비)
-const BUDDY_INSET_Y = 0.38; // 칸 중심이 컷 아래 가장자리에서 떨어진 거리 — 0.5 보다 작아 발끝이 살짝 잘린다
-const BUDDY_INSET_TOP = 0.44; // 위쪽 자리는 머리가 덜 잘리게 조금 더 안쪽에 둔다
-const BUDDY_TOP_SCALE = 0.62; // 위쪽 자리는 얼굴을 가리지 않게 작게 그린다
+const BUDDY_BOX = 0.44; // 컷의 짧은 변에 대한 캐릭터 칸 크기
+const BUDDY_MARGIN = 0.03; // 친구와 컷 가장자리 사이의 여백(컷의 짧은 변 대비)
+const BUDDY_SMALL_SCALE = 0.8; // 위쪽·가운데 자리는 얼굴을 가리지 않게 작게 그린다
 const BUDDY_THUMB = 160; // 친구 선택 창의 썸네일 한 변(px)
 const BUDDY_CUT_OFF_BAND = 0.03; // 그림 높이의 이 비율만큼을 '맨 아래 띠'로 본다
 const BUDDY_CUT_OFF_MIN = 0.5; // 맨 아래 띠가 가장 넓은 줄의 이 비율보다 넓으면 아래가 잘린 그림으로 본다
-const BUDDY_MIX_STEP = 7; // 골고루일 때 스티커를 건너뛰는 간격
+const BUDDY_TILT_MAX = 0.09; // 친구를 기울이는 최대 각도(라디안)
 
-// 컷 번호별 자리 목록 — 컷마다 한두 명이 서로 다른 구석에 선다.
-// side: 1 = 오른쪽, -1 = 왼쪽 / top: 위쪽 구석 여부 / 고른 친구가 한 명뿐이면 첫 자리만 쓴다
+// 친구가 설 수 있는 자리. side: 1 = 오른쪽, -1 = 왼쪽 / row: 위(top)·가운데(mid)·아래(bottom)
 const BUDDY_SPOTS = [
-  [{ side: 1, top: false, tilt: 0.05 }],
-  [{ side: -1, top: false, tilt: -0.06 }, { side: 1, top: true, tilt: 0.08 }],
-  [{ side: 1, top: true, tilt: -0.07 }, { side: -1, top: false, tilt: 0.04 }],
-  [{ side: -1, top: true, tilt: 0.07 }, { side: 1, top: false, tilt: -0.04 }],
+  { side: 1, row: 'bottom' },
+  { side: -1, row: 'bottom' },
+  { side: 1, row: 'top' },
+  { side: -1, row: 'top' },
+  { side: 1, row: 'mid' },
+  { side: -1, row: 'mid' },
 ];
-
-function buddySpots(cut) {
-  return BUDDY_SPOTS[cut % BUDDY_SPOTS.length];
-}
 
 const buddyCutOffCache = new WeakMap();
 
@@ -61,9 +56,9 @@ function buddyIsCutOff(cutout) {
   return cutOff;
 }
 
-// 친구가 실제로 설 자리 — 잘린 그림은 같은 쪽 아래 구석으로 내린다 (한 컷의 자리들은 좌우가 달라 겹치지 않는다)
-function buddySpotFor(cutout, spot) {
-  return spot.top && buddyIsCutOff(cutout) ? { ...spot, top: false } : spot;
+// 그 그림이 설 수 있는 자리들 — 아래가 잘린 그림은 아래쪽 구석에만 선다
+function buddySpotsFor(cutout) {
+  return buddyIsCutOff(cutout) ? BUDDY_SPOTS.filter((spot) => spot.row === 'bottom') : BUDDY_SPOTS;
 }
 
 // 배경 후보(밝거나 이미 투명한 점)를 표시한 배열 (1 = 후보)
@@ -193,21 +188,37 @@ function makeCutout(img) {
   return c;
 }
 
-// (x, y, w, h) 컷의 한 구석(spot)에 친구를 그린다
-function drawBuddy(ctx, cutout, spot, x, y, w, h) {
-  const box = Math.min(w, h) * BUDDY_BOX * (spot.top ? BUDDY_TOP_SCALE : 1);
-  const cx = spot.side > 0 ? x + w - box * BUDDY_INSET_X : x + box * BUDDY_INSET_X;
-  const cy = spot.top ? y + box * BUDDY_INSET_TOP : y + h - box * BUDDY_INSET_Y;
+// (w, h) 크기의 컷에서 친구가 그려질 곳 — 중심(cx, cy), 크기(dw, dh), 기울기(tilt).
+// 기울어진 그림까지 통째로 컷 안에 들어오도록 가장자리에서 여백만큼 띄운다.
+// 아래가 잘린 그림은 기울이지 않고 컷 바닥에 딱 붙여, 잘린 선이 바닥과 이어지게 한다
+function buddyPlace(cutout, spot, tilt, w, h) {
+  const short = Math.min(w, h);
+  const cutOff = buddyIsCutOff(cutout);
+  const angle = cutOff ? 0 : tilt;
+  const box = short * BUDDY_BOX * (spot.row === 'bottom' ? 1 : BUDDY_SMALL_SCALE);
   const k = Math.min(box / cutout.width, box / cutout.height);
   const dw = cutout.width * k;
   const dh = cutout.height * k;
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const halfW = (dw * cos + dh * sin) / 2; // 기울인 그림을 감싸는 네모의 절반 크기
+  const halfH = (dw * sin + dh * cos) / 2;
+  const margin = short * BUDDY_MARGIN;
+  const cx = spot.side > 0 ? w - margin - halfW : margin + halfW;
+  const cyByRow = { top: margin + halfH, mid: h / 2, bottom: h - (cutOff ? 0 : margin) - halfH };
+  return { cx, cy: cyByRow[spot.row], dw, dh, tilt: angle };
+}
+
+// (x, y, w, h) 컷의 spot 자리에 친구를 그린다
+function drawBuddy(ctx, cutout, spot, tilt, x, y, w, h) {
+  const place = buddyPlace(cutout, spot, tilt, w, h);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.rotate(spot.tilt);
+  ctx.translate(x + place.cx, y + place.cy);
+  ctx.rotate(place.tilt);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(cutout, -dw / 2, -dh / 2, dw, dh);
+  ctx.drawImage(cutout, -place.dw / 2, -place.dh / 2, place.dw, place.dh);
   ctx.restore();
 }
